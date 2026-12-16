@@ -30,7 +30,7 @@ WINDOW_SLOTS = 54_000        # roughly six hours of slots
 class Coin:
     __slots__ = ("mint", "first_price", "price", "real_sol", "buyers",
                  "buy_sol", "sell_sol", "trades", "first_slot",
-                 "last_slot", "complete")
+                 "last_slot", "complete", "peak")
 
     def __init__(self, mint, price, real_sol, slot):
         self.mint = mint
@@ -44,6 +44,7 @@ class Coin:
         self.first_slot = slot
         self.last_slot = slot
         self.complete = False
+        self.peak = price
 
 
 def price_of(virtual_sol, virtual_token):
@@ -136,6 +137,8 @@ def main():
                 coins[mint] = coin
             if price > 0:
                 coin.price = price
+                if price > coin.peak:
+                    coin.peak = price
             if rsol > 0:
                 coin.real_sol = rsol
             coin.last_slot = slot
@@ -164,14 +167,17 @@ def main():
                 continue
             if price > 0:
                 coin.price = price
+                if price > coin.peak:
+                    coin.peak = price
             rsol = int(mark.get("real_quote_reserves") or 0)
             if rsol > 0:
                 coin.real_sol = rsol
             coin.last_slot = slot
 
         orders = []
-        late = elapsed > WINDOW_SLOTS - 6000     # last ~40 minutes
-        closing = elapsed > WINDOW_SLOTS - 1500  # last ~10 minutes
+        # The harness flattens open positions at the end, so there is
+        # no clock-based closing: pacing is by guardrail progress.
+        closing = False
 
         # ---- exits -------------------------------------------------
         for mint, amount in positions.items():
@@ -215,15 +221,15 @@ def main():
         need_guardrail = len(traded) < 24
         if not closing and open_count < MAX_POSITIONS and cash > MIN_STAKE:
             # Entry bar relaxes late only if the guardrail is at risk.
-            if late and need_guardrail:
+            if elapsed > 40000 and len(traded) < 20:
                 min_buyers, min_real, min_rise, max_rise = \
-                    3, 8 * LAMPORTS, 1.01, 1.80
-            elif elapsed > WINDOW_SLOTS // 2 and need_guardrail:
+                    3, 8 * LAMPORTS, 1.01, 3.50
+            elif elapsed > 20000 and len(traded) < 12:
                 min_buyers, min_real, min_rise, max_rise = \
-                    4, 12 * LAMPORTS, 1.02, 1.60
+                    4, 10 * LAMPORTS, 1.02, 3.00
             else:
                 min_buyers, min_real, min_rise, max_rise = \
-                    5, 15 * LAMPORTS, 1.03, 1.45
+                    6, 12 * LAMPORTS, 1.05, 2.50
             candidates = []
             for coin in coins.values():
                 if coin.complete or coin.mint in positions or \
@@ -234,13 +240,15 @@ def main():
                 if len(coin.buyers) < min_buyers:
                     continue
                 if coin.real_sol < min_real or \
-                        coin.real_sol > 220 * LAMPORTS:
+                        coin.real_sol > 80 * LAMPORTS:
                     continue
                 if coin.first_price <= 0 or coin.price <= 0:
                     continue
                 rise = coin.price / coin.first_price
                 if rise < min_rise or rise > max_rise:
                     continue
+                if coin.peak > 0 and coin.price < coin.peak * 0.85:
+                    continue  # already rolling over from its high
                 flow = coin.buy_sol + coin.sell_sol
                 if flow <= 0 or coin.buy_sol < flow * 0.62:
                     continue
@@ -248,7 +256,7 @@ def main():
                 # moderate (not vertical) rise.
                 score = (len(coin.buyers) * 2.0
                          + (coin.buy_sol / flow) * 10.0
-                         - abs(rise - 1.18) * 8.0
+                         - abs(rise - 1.35) * 4.0
                          + min(coin.trades, 60) * 0.05)
                 candidates.append((score, coin))
             candidates.sort(key=lambda item: -item[0])
