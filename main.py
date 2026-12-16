@@ -16,14 +16,14 @@ import json
 import sys
 
 LAMPORTS = 1_000_000_000
-STAKE = 120_000_000          # 0.12 SOL per ticket
+STAKE = 60_000_000           # 0.06 SOL per ticket
 MIN_STAKE = 20_000_000       # never open below 0.02 SOL
 MAX_POSITIONS = 5
-TAKE_PROFIT = 1.20           # +20% from entry mark
-STOP_LOSS = 0.90             # -10% from entry mark
-TRAIL_ARM = 1.12             # trailing arms after +12%
-TRAIL_GIVEBACK = 0.94        # sell if price falls to 94% of peak
-MAX_HOLD_SLOTS = 9000        # roughly one hour of slots
+TAKE_PROFIT = 1.16           # +16% from entry mark
+STOP_LOSS = 0.93             # -7% from entry mark
+TRAIL_ARM = 1.08             # trailing arms after +8%
+TRAIL_GIVEBACK = 0.96        # sell if price falls to 96% of peak
+MAX_HOLD_SLOTS = 4500        # roughly half an hour of slots
 WINDOW_SLOTS = 54_000        # roughly six hours of slots
 
 
@@ -223,19 +223,19 @@ def main():
             # Entry bar relaxes late only if the guardrail is at risk.
             if elapsed > 40000 and len(traded) < 20:
                 min_buyers, min_real, min_rise, max_rise = \
-                    3, 8 * LAMPORTS, 1.01, 3.50
+                    5, 10 * LAMPORTS, 1.03, 2.50
             elif elapsed > 20000 and len(traded) < 12:
                 min_buyers, min_real, min_rise, max_rise = \
-                    4, 10 * LAMPORTS, 1.02, 3.00
+                    8, 14 * LAMPORTS, 1.05, 2.20
             else:
                 min_buyers, min_real, min_rise, max_rise = \
-                    6, 12 * LAMPORTS, 1.05, 2.50
+                    12, 18 * LAMPORTS, 1.08, 2.00
             candidates = []
             for coin in coins.values():
                 if coin.complete or coin.mint in positions or \
                         coin.mint in pending_buy or coin.mint in traded:
                     continue
-                if slot - coin.last_slot > 1500:
+                if slot - coin.last_slot > 600:
                     continue  # stale: no recent activity
                 if len(coin.buyers) < min_buyers:
                     continue
@@ -247,10 +247,10 @@ def main():
                 rise = coin.price / coin.first_price
                 if rise < min_rise or rise > max_rise:
                     continue
-                if coin.peak > 0 and coin.price < coin.peak * 0.85:
+                if coin.peak > 0 and coin.price < coin.peak * 0.94:
                     continue  # already rolling over from its high
                 flow = coin.buy_sol + coin.sell_sol
-                if flow <= 0 or coin.buy_sol < flow * 0.62:
+                if flow <= 0 or coin.buy_sol < flow * 0.70:
                     continue
                 # Score: breadth first, then buy dominance, then a
                 # moderate (not vertical) rise.
